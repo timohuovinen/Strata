@@ -151,6 +151,11 @@ branch: VS 2022 Build Tools + CUDA toolkit, sm_86). #9065's parity tests (`lora_
 `lora_head_parity`, `lora_lm_prefill_parity`) are the gate. Then `--lora qwen4-anti-loop.gguf`
 (+ `--lora-scaled` 0.5 / 1.0 for a strength sweep). Unvalidated adapter — vibe check, don't trust.
 
+Stacks with RR as is: the adapter (HF `TheBigBlockPC/qwen4-anti-loop`, revision `65c37f4`) holds
+only `output.weight.lora_a` [2048, 1] and `output.weight.lora_b` [1, 248320] (F32, rank 1,
+alpha 1.0) — the output head, no per-layer tensors — so it cannot write back into layer 39's
+zeroed heads. Keep RR applied; no adapter edit needed.
+
 ## Sync with upstream
 
 ```
