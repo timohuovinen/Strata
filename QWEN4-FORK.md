@@ -60,30 +60,96 @@ Engine side (`qwen4-lora`): not compiled on the laptop — build on tk (or CI) p
 `requirements-build.txt` (cmake 4.4.3, ninja); #9065's parity tests (`lora_parity`,
 `lora_head_parity`, `lora_lm_prefill_parity`) are the gate.
 
-## tk install
+## tk install — a git checkout of this fork
 
-- **Serve branch (recommended first step):** tk keeps engine 0.1.77 and replaces the
-  Terminal's serve files. `git diff --stat 7db5058..main -- terminal/` lists exactly the
-  fork's 15 files (all under `terminal/serve/`, plus `terminal/tools/q4s_mock_engine.py`);
-  copy those over the install's `terminal/` and restart. No engine rebuild, no GGUF change.
-  Do **not** diff from `v0.2.29`: that range also carries the 156 upstream commits between
-  v0.2.29 and the fork base (99 files, outside the serve-only change). Checked: a v0.2.29
-  `terminal/` with only these 15 files on top passes the test list below plus
-  `serve.test_qwen4_serve_e2e` (288 tests). tk must be on exactly 0.2.29: if older,
-  `strata update` first; if upstream has shipped a newer release, rebase the fork before
-  copying, or these files roll back that release's `server.py` changes.
-- **Enable in the model config** (`strata-<model>.json` next to `allowed_hosts`):
+Run Strata on tk from a clone of this fork; do not copy files into the installed Terminal.
+`strata update` never patches an installed Control in place: it unpacks the new Control into a
+folder of its own and switches `components/control/active.json` to it, so files copied into the
+old one silently stop being used. A git checkout is never handed over to an installed Control
+(`terminal/strata_cli/handover.py`), and its updater pulls from this fork.
 
-  ```json
-  "reasoning_loop_recovery": "recover",
-  "reasoning_budget_tokens": 16384
-  ```
+1. **Clone and set up** (needs git on tk; setup makes the Python environment itself):
 
-  The budget was ignored on Qwen4 on the Dec 8 build (README note); re-test — startup log
-  prints `[strata] thinking budget: N tokens` when honoured. #8215's measurements used
-  12,288 on Qwen4 fine. Pick values with `agent-iq/evidence/budget.sh`.
-- **LoRA branch:** build the engine from `qwen4-lora`, then `--lora qwen4-anti-loop.gguf`
-  (+ `--lora-scaled` for a strength sweep). Unvalidated adapter — vibe check, don't trust.
+   ```bat
+   git clone https://github.com/timohuovinen/Strata.git
+   cd Strata
+   START-HERE.bat --setup --family qwen4-35b-a3b --model UD-IQ4_XS ^
+     --gguf-dir D:\path\to\Qwen4-35B-A3B-abliterated-IQ4_XS-00001-of-00002.gguf ^
+     --custom-label abliterated --no-start
+   ```
+
+   - Engine: setup takes the ready-made engine from the signed feed (0.1.77 on tk) and compiles
+     only with `--build`. This branch's `engine/` source (0.1.78, upstream main) is not used.
+   - `--gguf-dir` uses the shards where they are (never copied or changed). `--custom-label`
+     gives them their own run config (`strata-qwen4-35b-a3b-custom-…json` in the checkout) and
+     leaves any official install alone. The prepared files (trunk view ~20 GB, expert pack,
+     draft-layer runtime) go to `<data>\models\qwen4-35b-a3b\prepared\UD-IQ4_XS\` unless
+     `--prepared-beside-files`. The data folder is remembered in `%APPDATA%\Strata\settings.json`
+     (`data_dir`); `--data-dir` picks another.
+   - Copy tk's current settings (`allowed_hosts`, port, any `sampling` block — see below) into
+     the new run config. Back it up first: setup rewrites the fields it owns.
+2. **Start from the checkout** (its `run-<tag>.bat` or `START-HERE.bat`), not with the `strata`
+   on PATH or the desktop app: those run the installed Control. Keep the same port and opencode
+   needs no change.
+3. **Update** with `UPDATE.bat` (= `START-HERE.bat --update`: `git pull --ff-only` from this
+   fork, then the engine and settings). Upstream fixes arrive only after "Sync with upstream"
+   below. After every update run `rrzero -verify` (RR step): a re-prepared trunk view drops the
+   edit.
+4. **What this runs:** the fork's whole `terminal/` — upstream main at `7db5058` (156 commits past
+   v0.2.29, unreleased) plus the fixes above — on engine 0.1.77. The 252 tests below pass on the
+   laptop; nobody has run this tree against tk's engine, so the first start is that check.
+
+Fallback without git: copy the 15 files of `git diff --stat 7db5058..main -- terminal/` over an
+installed 0.2.29 `terminal/` (checked: 288 tests OK on that combination). Do not diff from
+`v0.2.29` (that also brings the 156 upstream commits). The next `strata update` drops the copies.
+
+### Model config
+
+In the run config (next to `allowed_hosts`):
+
+```json
+"reasoning_loop_recovery": "recover",
+"reasoning_budget_tokens": 16384
+```
+
+The budget was ignored on Qwen4 on the Dec 8 build (README note); re-test — startup log
+prints `[strata] thinking budget: N tokens` when honoured. #8215's measurements used
+12,288 on Qwen4 fine. Pick values with `agent-iq/evidence/budget.sh` (in `local-llm`, not
+here). Check that no `sampling` block forces presence_penalty 1.5 into thinking: the card's
+thinking set is pp 0.0, and a run-config block overrides it (cjdell, #8669).
+
+### RR surgery (layer 39, heads 9 + 12) with `rrzero`
+
+Tool: `local-llm/qwen4-loop-surgery` — `bin/rrzero.exe` (gitignored: copy it, or
+`go build ./cmd/rrzero`). Build from local-llm `b73681e` or later; older builds read GGUF dims
+in the wrong order and refuse this model ("head 9 out of range (0..7)").
+
+Edit the **trunk view** — `trunk40-UD-IQ4_XS.gguf`, the file the engine loads with `--native`
+(the engine's start command names it) — not the downloaded shards. Setup knows shard 1 only by
+its size and first/last MiB, so an edited shard 1 is not prepared again and the engine keeps
+reading the unedited trunk view. Checked on the laptop: the trunk view made from the abliterated
+shard 1 carries `blk.39.attn_output.weight` as Q8_0, byte for byte; quantized dense tensors are
+read from the trunk GGUF, not from the pack.
+
+1. Stop the model (Windows will not write a file the engine has mapped).
+2. Dry run: `rrzero.exe -in <full path>\trunk40-UD-IQ4_XS.gguf`. Expect Q8_0, blocks 72..80 and
+   96..104, 1,114,112 bytes, covered sha256
+   `cea99ddf8057154c40e32b299e22dc54c96741b2fb8206c19c8cdb8f89ce745a`. Any other hash is
+   another file: stop.
+3. Apply: `rrzero.exe -in <trunk> -apply -backup <dir>\blk39.bin` (writes `blk39.bin` and
+   `blk39.bin.json`), then `rrzero.exe -verify -sidecar <dir>\blk39.bin.json`. Use full paths:
+   the sidecar records the path as given.
+4. Start; vibe check long sessions. Undo: stop, `rrzero.exe -restore -sidecar <dir>\blk39.bin.json`.
+
+If setup prepares the trunk view again (an update that changes the split tool), the edit is gone:
+`-verify` fails; apply again.
+
+### LoRA branch (only if config + RR leave a complaint)
+
+`git switch qwen4-lora`, then `START-HERE.bat --update --build` (compiles the engine from this
+branch: VS 2022 Build Tools + CUDA toolkit, sm_86). #9065's parity tests (`lora_parity`,
+`lora_head_parity`, `lora_lm_prefill_parity`) are the gate. Then `--lora qwen4-anti-loop.gguf`
+(+ `--lora-scaled` 0.5 / 1.0 for a strength sweep). Unvalidated adapter — vibe check, don't trust.
 
 ## Sync with upstream
 
