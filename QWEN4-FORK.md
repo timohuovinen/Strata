@@ -63,10 +63,15 @@ Engine side (`qwen4-lora`): not compiled on the laptop — build on tk (or CI) p
 ## tk install
 
 - **Serve branch (recommended first step):** tk keeps engine 0.1.77 and replaces the
-  Terminal's serve files. `git diff v0.2.29..main -- terminal/` lists exactly what changed;
-  copy those files over the install's `terminal/` (or reinstall the Terminal from this fork)
-  and restart. No engine rebuild, no GGUF change. If tk's Strata is older than 0.2.29,
-  `strata update` first so the diff is against what tk actually runs.
+  Terminal's serve files. `git diff --stat 7db5058..main -- terminal/` lists exactly the
+  fork's 15 files (all under `terminal/serve/`, plus `terminal/tools/q4s_mock_engine.py`);
+  copy those over the install's `terminal/` and restart. No engine rebuild, no GGUF change.
+  Do **not** diff from `v0.2.29`: that range also carries the 156 upstream commits between
+  v0.2.29 and the fork base (99 files, outside the serve-only change). Checked: a v0.2.29
+  `terminal/` with only these 15 files on top passes the test list below plus
+  `serve.test_qwen4_serve_e2e` (288 tests). tk must be on exactly 0.2.29: if older,
+  `strata update` first; if upstream has shipped a newer release, rebase the fork before
+  copying, or these files roll back that release's `server.py` changes.
 - **Enable in the model config** (`strata-<model>.json` next to `allowed_hosts`):
 
   ```json
