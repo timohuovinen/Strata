@@ -87,6 +87,22 @@ Turbo's own sigmas, `--diffusion-fa`. The model can leave parts of a picture tra
 white and returns an 8-bit RGB PNG, with the PNG's text chunk (prompt and settings) unchanged. With
 `"background": "transparent"` you get the PNG exactly as plain `sd-cli` writes it, transparent areas included.
 
+## What GET /v1/models advertises
+
+The image model's entry there carries `meta.sizes`: the rules `parse_size` enforces (`min_side`,
+`side_step`, `max_side`) and `preferred` — the largest canvas per common aspect, the long side at
+`max_side` and the short side snapped to the step (at the default 2048 cap: 2048x2048, 2048x1536,
+1536x2048, 2048x1376, 1376x2048, 2048x1152, 1152x2048). Clients that pick a size from an aspect can
+ask for a preferred canvas instead of scaling a pixel budget themselves: a 4K tier is ~8.3M pixels
+against a 2048² = 4.19M cap, and aspect-scaled budgets land off the step and get refused.
+
+```json
+{"id": "<image model>", "...": "...",
+ "meta": {"sizes": {"min_side": 256, "side_step": 32, "max_side": 2048,
+                    "preferred": [{"aspect": "1:1", "size": "2048x2048"},
+                                  {"aspect": "4:3", "size": "2048x1536"}, "..."]}}}
+```
+
 ## Sharing the GPU with the text model
 
 One job runs at a time. An image job takes the same turn a chat request takes, so a chat request waits for the image

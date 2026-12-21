@@ -56,6 +56,21 @@ class Request(unittest.TestCase):
                          (1536, 1024, 2, 4, 7, "url"))
         self.assertEqual(images_api.parse_request({"prompt": "x", "size": "auto"}, self.CFG)["width"], 1024)
 
+    def test_advertise(self):
+        adv = images_api.advertise({})
+        self.assertEqual((adv["min_side"], adv["side_step"], adv["max_side"]), (256, 32, 2048))
+        self.assertEqual([p["size"] for p in adv["preferred"] if p["aspect"] == "1:1"], ["2048x2048"])
+        for p in adv["preferred"]:
+            w, h = (int(s) for s in p["size"].split("x"))
+            self.assertLessEqual(max(w, h), 2048)
+            self.assertGreaterEqual(min(w, h), 256)
+            self.assertEqual(images_api.parse_size(p["size"], 2048), (w, h))   # advertised == accepted
+
+    def test_advertise_follows_max_side(self):
+        adv = images_api.advertise({"max_side": 1536})
+        self.assertEqual(adv["max_side"], 1536)
+        self.assertEqual([p["size"] for p in adv["preferred"] if p["aspect"] == "4:3"], ["1536x1152"])
+
     def test_refused(self):
         bad = [{}, {"prompt": ""}, {"prompt": 5}, {"prompt": "x", "n": 0}, {"prompt": "x", "n": 5},
                {"prompt": "x", "n": True}, {"prompt": "x", "size": "1000x1000"}, {"prompt": "x", "size": "128x128"},
@@ -558,6 +573,13 @@ class OverHttp(unittest.TestCase):
         code, data, _ = self.get("/v1/models")
         ids = [m["id"] for m in json.loads(data)["data"]]
         self.assertIn("qwen-image-2.1-turbo", ids)
+        entry = next(m for m in json.loads(data)["data"] if m["id"] == "qwen-image-2.1-turbo")
+        sizes = entry["meta"]["sizes"]
+        self.assertEqual((sizes["min_side"], sizes["side_step"]), (256, 32))
+        self.assertEqual(sizes["max_side"], int(self.svc.images.cfg.get("max_side") or 2048))
+        for p in sizes["preferred"]:                       # advertised canvases the endpoint accepts
+            w, h = (int(s) for s in p["size"].split("x"))
+            self.assertEqual(images_api.parse_size(p["size"], sizes["max_side"]), (w, h))
         st = json.loads(self.get("/v1/status")[1])
         self.assertTrue(st["image_generation"]["enabled"])
         self.assertTrue(json.loads(self.get("/health")[1])["image_generation"])
