@@ -8449,6 +8449,7 @@ def make_handler(svc: Service):
                     if svc.images is not None:            # the image model: POST /v1/images/generations
                         data.append({"id": svc.images.model, "object": "model", "created": created, "owned_by": "strata",
                                      "status": {"value": "loaded"},
+                                     "meta": {"sizes": images_api.advertise(svc.images.cfg)},
                                      "architecture": {"input_modalities": ["text"], "output_modalities": ["image"]}})
                     if path in ("/v1/models", "/models"):
                         self._json(200, {"object": "list", "data": data})

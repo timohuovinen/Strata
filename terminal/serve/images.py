@@ -106,6 +106,36 @@ def _int_field(req: dict, key: str, lo: int, hi: int, default):
     return v
 
 
+PREFERRED_ASPECTS = ((1, 1), (4, 3), (3, 4), (3, 2), (2, 3), (16, 9), (9, 16))
+
+
+def _snap_step(value: float, max_side: int) -> int:
+    """The nearest multiple of SIZE_STEP inside [MIN_SIDE, max_side]."""
+    steps = round(value / SIZE_STEP)
+    return max(MIN_SIDE, min(steps, max_side // SIZE_STEP) * SIZE_STEP)
+
+
+def preferred_sizes(max_side: int) -> list[dict]:
+    """The largest canvas the size rules allow for each common aspect: the long side at max_side,
+    the short side snapped to SIZE_STEP. Clients that choose by aspect can ask for these instead of
+    scaling a pixel budget themselves and meeting the rule."""
+    out = []
+    for rw, rh in PREFERRED_ASPECTS:
+        long_side, short_side = max(rw, rh), min(rw, rh)
+        short = _snap_step(max_side * short_side / long_side, max_side)
+        w, h = (max_side, short) if rw >= rh else (short, max_side)
+        out.append({"aspect": f"{rw}:{rh}", "size": f"{w}x{h}"})
+    return out
+
+
+def advertise(cfg: dict) -> dict:
+    """What GET /v1/models says about a card's sizes: the rules parse_size enforces, plus the
+    preferred canvases — so clients stop asking for 4K on a card capped at 2048."""
+    max_side = int(cfg.get("max_side") or 2048)
+    return {"min_side": MIN_SIDE, "side_step": SIZE_STEP, "max_side": max_side,
+            "preferred": preferred_sizes(max_side)}
+
+
 def parse_request(req: dict, cfg: dict) -> dict:
     """The fields of one /v1/images/generations request, checked.  Unknown OpenAI fields (quality, style, user,
     moderation) are accepted and ignored; an output format other than PNG is refused.  OpenAI's background:
